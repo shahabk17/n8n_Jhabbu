@@ -1,0 +1,891 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/curious_coder~linkedin-jobs-scraper/run-sync-get-dataset-items?token=apify_api_93XbhFf8LKLBaIIBUF7SdN7QfLOYpe0IISKx",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n    \"count\": 100,\n    \"scrapeCompany\": true,\n    \"urls\": [\n       \"{{ $json.linkdinUrl }}\"\n    ]\n} ",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -624,
+        192
+      ],
+      "id": "0ca5448b-c5b8-49ae-ba9e-552194fa643b",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter and rank top 10 jobs based on criteria\nconst jobs = $input.all();\n\n// Score each job based on:\n// - Recent posting date\n// - Company information availability\n// - Job description completeness\nconst scoredJobs = jobs.map(job => {\n  let score = 0;\n  const data = job.json;\n  \n  // Score for having company info\n  if (data.company) score += 10;\n  \n  // Score for having job description\n  if (data.description && data.description.length > 100) score += 15;\n  \n  // Score for having location\n  if (data.location) score += 5;\n  \n  // Score for having salary info\n  if (data.salary) score += 8;\n  \n  // Score for application count (lower is better - less competition)\n  if (data.applicants) {\n    const applicantCount = parseInt(data.applicants);\n    if (applicantCount < 10) score += 10;\n    else if (applicantCount < 50) score += 5;\n  }\n  \n  return {\n    ...job,\n    score: score\n  };\n});\n\n// Sort by score (descending) and take top 10\nconst top10Jobs = scoredJobs\n  .sort((a, b) => b.score - a.score)\n  .slice(0, $('Edit Fields').first().json.numberOfJobs)\n  .map(job => ({ json: job.json }));\n\nreturn top10Jobs;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        192
+      ],
+      "id": "0d4e1dc4-5ff3-4857-8cb1-b9962966f3fc",
+      "name": "Filter Top 10 Jobs"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "documentURL": "https://docs.google.com/document/d/1Lqk8QGmZOY3m5gBAZ9PnK15PMeKyigQtfnQ_ITEasKc/edit?tab=t.0"
+      },
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        -176,
+        96
+      ],
+      "id": "d93de6ca-d101-456a-a6af-c0e874ff17b5",
+      "name": "Get User Resume from Google Docs",
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "BrCYt8RGB45Z25XG",
+          "name": "Sneha"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge resume with each job for processing\nconst jobs = $('Filter Top 10 Jobs').all();\nconst resume = $('Get User Resume from Google Docs').first().json;\n\nconst mergedData = jobs.map(job => ({\n  json: {\n    job: job.json,\n    resume: resume\n  }\n}));\n\nreturn mergedData;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        192
+      ],
+      "id": "ebf1b536-ca28-4656-a084-a044a480c8d2",
+      "name": "Merge Resume with Jobs"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Job Title: {{ $json.job.title }}\nCompany: {{ $json.job.companyName }}\nLocation: {{ $json.job.location }}\n\n---\n",
+        "options": {
+          "systemMessage": "=You are a career coach for job applications. Be concise.\n\n**Job Details:**\nTitle: {{ $json.job.title }}\nCompany: {{ $json.job.companyName }}\nLocation: {{ $json.job.location }}\nURL: {{ $json.job.link }}\n\n**Your Tasks:**\n   1. If job poster name {{ $json.job.jobPosterName }} is provided:\n      - Search online for their professional email address\n      - Check LinkedIn, company website, or other sources\n      - If found, use the verified email; otherwise suggest firstname.lastname@domain\n      - Rate confidence: high (verified), medium (likely pattern), low (pure guess)\n2. Write a 250-350 word cover letter that is professional, tailored, highlights 8+ experience and by Mohd Shahab Khan, +918077099515 \n3. Provide a match analysis with: match percentage, 3 strengths, 2 gaps, 2 application tips.\n\n**Output ONLY valid JSON in this exact format:**\n{\n  \"company_email\": \"careers@company.com\",\n  \"email_confidence\": \"medium\",\n  \"cover_letter\": \"Dear Hiring Manager...\",\n  \"job_url\": \"{{ $json.job.link }}\",\n  \"job_title\": \"{{ $json.job.title }}\",\n  \"company_name\": \"{{ $json.job.companyName }}\",\n  \"match_analysis\": {\n    \"match_percentage\": 85,\n    \"strengths\": [\"strength 1\", \"strength 2\", \"strength 3\"],\n    \"gaps\": [\"gap 1\", \"gap 2\"],\n    \"application_tips\": [\"tip 1\", \"tip 2\"]\n  }\n}\n\nReturn nothing but the JSON object.",
+          "batching": {
+            "batchSize": 1,
+            "delayBetweenBatches": 2000
+          }
+        }
+      },
+      "id": "4e5df735-5491-446f-b114-b2b171c7fe3b",
+      "name": "AI Agent - Process Each Job",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "position": [
+        736,
+        192
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 23,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1072,
+        192
+      ],
+      "id": "aae6c6c7-d490-4838-804a-c476f36d605b",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        496,
+        192
+      ],
+      "id": "7442f9e2-f937-4d90-99f4-a8e4b01dc89d",
+      "name": "Wait",
+      "webhookId": "67bf444e-2f23-465e-9084-d9cfadc65f6e"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1oX14Wzt17pptkWpA4JEt-EjiAjCmFlpb6BpPCGy_Mrw",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1oX14Wzt17pptkWpA4JEt-EjiAjCmFlpb6BpPCGy_Mrw/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Job URL": "={{ $json.link }}",
+            "Company": "={{ $json.companyName }}",
+            "Job Title": "={{ $json.title }}"
+          },
+          "matchingColumns": [
+            "Job URL"
+          ],
+          "schema": [
+            {
+              "id": "Job URL",
+              "displayName": "Job URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Job Title",
+              "displayName": "Job Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email Sent To",
+              "displayName": "Email Sent To",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Sent Date",
+              "displayName": "Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Match Score",
+              "displayName": "Match Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Cover Letter",
+              "displayName": "Cover Letter",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -176,
+        288
+      ],
+      "id": "39379eda-1404-464b-a0ea-9fa77c6d031f",
+      "name": "Append or update row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "84MfawdPdZJqw9Vv",
+          "name": "Sneha"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "02d8d369-9e24-4109-a993-9f9b74fc184e",
+              "leftValue": "={{ $json['Email Sent To'] }}",
+              "rightValue": "=",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        192
+      ],
+      "id": "0febf625-a223-4cf7-9a91-88497ea86425",
+      "name": "Filter Out Errors"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the AI response and structure the output for email sending\nconst items = $input.all();\n\nconst structuredResults = items.map((item, index) => {\n  let aiResponse = item.json.output || item.json.text || '';\n  \n  // Clean up the response - remove markdown code blocks if present\n  aiResponse = aiResponse.replace(/```json\\n?/g, '').replace(/```\\n?/g, '').trim();\n  \n  try {\n    // Try to parse JSON response from AI\n    const parsed = JSON.parse(aiResponse);\n    \n    // Get job details from the original input\n    const jobTitle = parsed['job_title'] || 'Position';\n    const companyName = parsed['company_name']  || 'Company';\n     const jobUrl = parsed['job_url'] || '';\n    \n    // Create email subject\n    const emailSubject = `Application for ${jobTitle} - ${companyName}`;\n    \n    // Create email body with cover letter and resume\n    const emailBody = `Dear Hiring Manager,\n\n${parsed.cover_letter}\n\nThank you for considering my application.\n\nBest regards,\nShahab Khan\n+918077099515\n\n---\n\nRESUME:\n\n${item.json.resume?.content || 'Resume content'}\n\n---\n\nJob URL: ${jobUrl}\nMatch Score: ${parsed.match_analysis?.match_percentage}%`;\n    \n    return {\n      json: {\n        // Email data\n        to_email: parsed.company_email,\n        subject: emailSubject,\n        body: emailBody,\n        \n        // Job details\n        job_title: jobTitle,\n        company: companyName,\n        job_url: jobUrl,\n        \n        // Analysis data\n        email_confidence: parsed.email_confidence,\n        cover_letter: parsed.cover_letter,\n        match_percentage: parsed.match_analysis?.match_percentage,\n        strengths: parsed.match_analysis?.strengths,\n        gaps: parsed.match_analysis?.gaps,\n        application_tips: parsed.match_analysis?.application_tips\n      }\n    };\n  } catch (e) {\n    // If parsing fails, return error info\n    return {\n      json: {\n        error: true,\n        error_message: e.message,\n        job_title: item.json.job?.title || 'Unknown',\n        company: item.json.job?.companyName || 'Unknown',\n        raw_response: aiResponse\n      }\n    };\n  }\n});\n\nreturn structuredResults;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        192
+      ],
+      "id": "7ea68527-9b54-4780-a078-f9c881356943",
+      "name": "Structure Output for Email"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1oX14Wzt17pptkWpA4JEt-EjiAjCmFlpb6BpPCGy_Mrw",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1crv8Tb86U4_4PzzjJXpip5TkzC-a8bnRLBP2r3KeegM/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Job URL": "={{ $json.job_url }}",
+            "Status": "Sent",
+            "Sent Date": "={{DateTime.now().toFormat('yyyy-MM-dd')}}    ",
+            "Email Sent To": "={{ $json.to_email }}",
+            "Cover Letter": "={{ $json.cover_letter }}",
+            "row_number": 0,
+            "Company": "={{ $json.company }}",
+            "Job Title": "={{ $json.job_title }}",
+            "Match Score": "={{ $json.match_percentage }}"
+          },
+          "matchingColumns": [
+            "Job URL"
+          ],
+          "schema": [
+            {
+              "id": "Job URL",
+              "displayName": "Job URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Job Title",
+              "displayName": "Job Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email Sent To",
+              "displayName": "Email Sent To",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Sent Date",
+              "displayName": "Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Match Score",
+              "displayName": "Match Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Cover Letter",
+              "displayName": "Cover Letter",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1312,
+        192
+      ],
+      "id": "217ef2b2-0e09-4794-b94f-a620c61f197d",
+      "name": "Update row in sheet",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "84MfawdPdZJqw9Vv",
+          "name": "Sneha"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "rule": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7317de90-f5b2-4331-9d79-cfaaeb4d44ce",
+                    "leftValue": "={{ $('Edit Fields').first().json.randomValue .toNumber()}}",
+                    "rightValue": 0.5,
+                    "operator": {
+                      "type": "number",
+                      "operation": "lt"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "modelIndex": 2,
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "733949c7-28c3-4dc0-9bc7-ae6e31bf6166",
+                    "leftValue": "={{ $('Edit Fields').first().json.randomValue .toNumber()}}",
+                    "rightValue": 0.5,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.modelSelector",
+      "typeVersion": 1,
+      "position": [
+        720,
+        416
+      ],
+      "id": "6dc0892e-5495-46cb-9418-b1cc86caa85c",
+      "name": "Model Selector"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        656,
+        608
+      ],
+      "id": "25bf50f0-53f2-4696-a029-e81aedade9a8",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "expTMHN9qE7Yw8Z3",
+          "name": "Sneha"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "meta-llama/llama-4-scout-17b-16e-instruct",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        864,
+        624
+      ],
+      "id": "b061a63f-8b8c-4a10-9839-e91ff5c10cb6",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "UVwiMEd3SysNczRf",
+          "name": "Sneha"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1536,
+        192
+      ],
+      "id": "39772fd0-ff8d-44c3-baf2-6027cf7ff864",
+      "name": "Wait1",
+      "webhookId": "38cece1e-cd54-4c5e-81c4-2f38e73b0683"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "1Lqk8QGmZOY3m5gBAZ9PnK15PMeKyigQtfnQ_ITEasKc",
+          "mode": "list",
+          "cachedResultName": "Resume",
+          "cachedResultUrl": "https://docs.google.com/document/d/1Lqk8QGmZOY3m5gBAZ9PnK15PMeKyigQtfnQ_ITEasKc/edit?usp=drivesdk"
+        },
+        "options": {
+          "fileName": "sneha_resume"
+        }
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1984,
+        128
+      ],
+      "id": "8ad68e54-b079-4fd7-b4a2-9c6432100886",
+      "name": "Download resume file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "oIwPprRA1Wl2EgBV",
+          "name": "Sneha"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2208,
+        192
+      ],
+      "id": "78344773-afbd-4a1c-abbc-169cf36eee0f",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "638ec69b-ae1f-4f37-a1c1-bd9cda846aae",
+              "name": "=randomValue",
+              "value": "={{Math.random()}}",
+              "type": "string"
+            },
+            {
+              "id": "5ee289b5-ea68-4120-9a54-68d830a62cbd",
+              "name": "linkdinUrl",
+              "value": "https://www.linkedin.com/jobs/search/?currentJobId=4357440485&f_E=3%2C4&f_TPR=r86400&f_WT=2&geoId=102713980&keywords=selenium&origin=JOB_SEARCH_PAGE_JOB_FILTER&refresh=true",
+              "type": "string"
+            },
+            {
+              "id": "956edd44-78fc-4345-bbba-dfb66ef6791c",
+              "name": "numberOfJobs",
+              "value": 5,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -848,
+        192
+      ],
+      "id": "0c938263-7b9c-4013-b30d-93947a1ff089",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json['Email Sent To'] }}",
+        "subject": "=Application for the position  {{ $json['Job Title'] }}",
+        "emailType": "text",
+        "message": "={{ $json['Cover Letter'] }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {}
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2464,
+        192
+      ],
+      "id": "8b6bfaf6-f2cb-485b-b159-274bbf97bd5c",
+      "name": "Send a message",
+      "webhookId": "63fa1448-8eed-4bfa-a94b-d559d2f7853f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "oXnsKJmhu6HSDG35",
+          "name": "Sneha"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        48,
+        192
+      ],
+      "id": "4be52693-d523-4499-861e-adab13c79a00",
+      "name": "Merge1"
+    }
+  ],
+  "connections": {
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Filter Top 10 Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Top 10 Jobs": {
+      "main": [
+        [
+          {
+            "node": "Get User Resume from Google Docs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get User Resume from Google Docs": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Resume with Jobs": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Process Each Job": {
+      "main": [
+        [
+          {
+            "node": "Structure Output for Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Process Each Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append or update row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Filter Out Errors": {
+      "main": [
+        [
+          {
+            "node": "Download resume file",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Structure Output for Email": {
+      "main": [
+        [
+          {
+            "node": "Update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Wait1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model Selector": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Process Each Job",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Model Selector",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Model Selector",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Wait1": {
+      "main": [
+        [
+          {
+            "node": "Filter Out Errors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download resume file": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "Merge Resume with Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "107bff428cdf36bd7db023ed02bcfaf06374ff77ed1c348e825b85bbcecbf609"
+  }
+}
